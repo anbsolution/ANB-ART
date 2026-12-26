@@ -14,6 +14,7 @@ A clean, professional workspace for authorized mobile repair services.
 - Connected device information
 - Basic Android diagnostics
 - Customer-authorized repair records
+- On-device repair history with explicit consent and clear-history controls
 - Technician notes
 - Local repair summaries
 - Privacy-aware report sharing
@@ -72,5 +73,5 @@ https://github.com/anbsolution/ANB-ART
 
 ### Version
 
-Current project version: 1.1.0
+Current project version: 1.3.0
 
