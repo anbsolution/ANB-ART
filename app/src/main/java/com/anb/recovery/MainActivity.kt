@@ -13,6 +13,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -41,6 +43,7 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private var screen = "Home"
     private var connectedCount = 0
+    private val caseStore by lazy { LocalRepairCaseStore(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,6 +62,8 @@ class MainActivity : Activity() {
         when (screen) {
             "Diagnostics" -> diagnosticsScreen()
             "Report" -> reportScreen()
+            "NewRecord" -> newRecordScreen()
+            "History" -> historyScreen()
             else -> homeScreen()
         }
     }
@@ -137,12 +142,17 @@ class MainActivity : Activity() {
                 setPadding(dp(3), dp(9), dp(3), dp(9))
                 setOnClickListener {
                     if (name == "Diagnostics" || name == "Device Info") { screen = "Diagnostics"; render() }
+                    else if (name == "Service Logs") { screen = "History"; render() }
                     else info(name, "This section is part of the Shop Edition workspace.")
                 }
             }, LinearParams(0, dp(66), 1f))
             if (i < 3) tools.addView(space(6))
         }
         content.addView(tools, match().apply { topMargin = dp(4) })
+
+        content.addView(primaryButton("Create Customer-Authorized Record") {
+            screen = "NewRecord"; render()
+        }, match().apply { topMargin = dp(12) })
 
         val note = text("SAFE & GUIDED PROCESS\nUSB detection does not unlock a phone. Diagnostics depend on what Android and the connected device expose.", 12, ink, true).apply {
             background = rounded(white, 12, Color.rgb(205, 222, 244))
@@ -304,11 +314,121 @@ class MainActivity : Activity() {
                 setOnClickListener {
                     if (index == 1 || index == 2) { screen = "Diagnostics"; render() }
                     else if (index == 0) { screen = "Home"; render() }
-                    else info(if (index == 3) "History" else "More", "Repair records and official support guidance are available in the Shop Edition.")
+                    else if (index == 3) { screen = "History"; render() }
+                    else info("More", "Official support guidance is available in the Shop Edition.")
                 }
             }, LinearParams(0, dp(52), 1f))
         }
         root.addView(nav, match())
+    }
+
+    private fun newRecordScreen() {
+        topBar("New Service Record", "‹") { screen = "Home"; render() }
+        val scroll = ScrollView(this)
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(15), dp(14), dp(15), dp(18))
+        }
+        scroll.addView(content)
+        root.addView(scroll, LinearParams(-1, 0, 1f))
+
+        sectionTitle("CUSTOMER-AUTHORIZED SERVICE", "Record only the details needed for this repair")
+        val deviceReport = DeviceDiagnostics.collect()
+        val device = card()
+        device.addView(text("${deviceReport.manufacturer} ${deviceReport.model}", 17, ink, true))
+        addInfo(device, "Android", "${deviceReport.androidVersion} (SDK ${deviceReport.sdk})")
+        addInfo(device, "Device code", deviceReport.deviceCode)
+        content.addView(device, match())
+
+        content.addView(text("Technician notes", 14, ink, true).apply {
+            setPadding(0, dp(16), 0, dp(7))
+        })
+        val notes = EditText(this).apply {
+            hint = "Describe symptoms, checks performed, or next steps"
+            minLines = 4
+            gravity = Gravity.TOP or Gravity.START
+            textSize = 14f
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(white, 12, Color.rgb(205, 222, 244))
+        }
+        content.addView(notes, match())
+        content.addView(text(
+            "Records are saved only in this app's private storage. No separate customer identifiers, passwords, or private files are requested. Keep sensitive details out of notes.",
+            12, muted, false
+        ).apply { setPadding(0, dp(8), 0, dp(4)) }, match())
+
+        val consent = CheckBox(this).apply {
+            text = "I confirm the customer authorized creating this repair record."
+            textSize = 13f
+            setTextColor(ink)
+        }
+        content.addView(consent, match().apply { topMargin = dp(8) })
+        content.addView(primaryButton("Save Local Repair Record") {
+            if (!ConsentManager.mayCreateRepairSummary(consent.isChecked)) {
+                toast("Customer authorization is required to save a repair record.")
+                return@primaryButton
+            }
+            val summary = RepairCaseManager.createLocalSummary(
+                consent.isChecked, deviceReport, notes.text.toString()
+            )
+            if (caseStore.save(summary)) {
+                toast("Repair record saved locally.")
+                screen = "History"
+                render()
+            } else {
+                toast("Could not save the repair record. Please try again.")
+            }
+        }, match().apply { topMargin = dp(14) })
+    }
+
+    private fun historyScreen() {
+        topBar("Service History", "‹") { screen = "Home"; render() }
+        val scroll = ScrollView(this)
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(15), dp(14), dp(15), dp(18))
+        }
+        scroll.addView(content)
+        root.addView(scroll, LinearParams(-1, 0, 1f))
+
+        val records = caseStore.records()
+        sectionTitle("LOCAL REPAIR RECORDS", "${records.size} record(s) on this device")
+        content.addView(primaryButton("Create New Service Record") {
+            screen = "NewRecord"; render()
+        }, match())
+
+        if (records.isEmpty()) {
+            content.addView(text(
+                "No repair records yet. Create a record after confirming customer authorization.",
+                13, muted, false
+            ).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(18), dp(26), dp(18), dp(26))
+                background = rounded(white, 12, Color.rgb(205, 222, 244))
+            }, match().apply { topMargin = dp(12) })
+        } else {
+            records.forEach { record ->
+                val preview = record.substringBefore("\nTechnician notes:")
+                content.addView(secondaryButton(preview) {
+                    info("Repair Record", record)
+                }, match().apply { topMargin = dp(8) })
+            }
+            content.addView(secondaryButton("Clear Local History") {
+                AlertDialog.Builder(this)
+                    .setTitle("Clear repair history?")
+                    .setMessage("This permanently removes all repair records saved by this app on this device.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Clear") { _, _ ->
+                        if (caseStore.clear()) {
+                            toast("Local repair history cleared.")
+                            render()
+                        } else {
+                            toast("Could not clear repair history. Please try again.")
+                        }
+                    }
+                    .show()
+            }, match().apply { topMargin = dp(14) })
+        }
     }
 
     private fun sectionTitle(title: String, subtitle: String) {
